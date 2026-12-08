@@ -37,7 +37,7 @@ v2（2026-10-04）加上夜墨山水首頁與遊戲化：作戰卡、評分評�
   - `allOrders` 一次最多查 7 天
   - **在 BingX 改倉位止損不留紀錄**，只拿得到最後止損 → 使用者填的初始止損優先，BingX 止損只當最後止損
   - 手續費為 0 的倉位沒有收益流水，找幣種要併上日誌記過的幣種
-- **同步只允許 `JOURNAL_OWNER_USER_ID`**：Supabase 公開註冊開著，不限定 owner 別人能把擁有者的成交寫進自己帳號。**交易寫入一律用使用者 JWT**。service role 只有 `/api/notify/tick` 用（`api/_lib/admin.ts`）：只寫 `journal_push_subscriptions`／`journal_push_log`，只讀 `journal_trades`（待標記計數、已標過的不重推），且一律 `eq('user_id', owner)`。
+- **同步只允許 `JOURNAL_OWNER_USER_ID`**：Supabase 公開註冊開著，不限定 owner 別人能把擁有者的成交寫進自己帳號。**交易寫入一律用使用者 JWT**。service role 只有 `/api/notify/tick` 與 `/api/chart/draft`（只讀 `chart_token_hash`、只寫 `journal_card_drafts` 與 drafts 截圖）用（`api/_lib/admin.ts`）。tick：只寫 `journal_push_subscriptions`／`journal_push_log`，只讀 `journal_trades`（待標記計數、已標過的不重推），且一律 `eq('user_id', owner)`。
 - **推播快速標記（2026-11-13）**：規格 `docs/superpowers/specs/2026-11-13-push-quick-tag-design.md`、計畫 `docs/superpowers/plans/2026-11-13-push-quick-tag.md`。外部 cron 每 5 分鐘 `GET /api/notify/tick`（header `Authorization: Bearer $NOTIFY_CRON_SECRET`，`?dryRun=1` 只回傳不送）→ BingX 新開倉／2 小時內平倉／台北 22 點待標記 → web-push。點推播開 `/tag/open|close/:positionId`，收件匣 `/inbox`，共用 `QuickTagCard`；純函數 `src/notify/events.ts`、`src/lib/quickTag.ts`。
   - **同步只匯入已平倉倉位**，所以開倉卡按完成時直接建一筆 `external_id = positionId`、`planned_stop = null` 的紀錄，平倉後 sync 以 external_id 合併（`mergePatch` 不碰 setup／理由／標籤／card_at）。
   - `/user/positions` 的欄位 2026-11-13 **沒實測到**（當時沒持倉）：開倉時間取 `createTime ?? openTime ?? updateTime ?? 偵測時間`。第一次有持倉時用 `/api/bingx/open` 看實際回應並記下來。
@@ -45,6 +45,8 @@ v2（2026-10-04）加上夜墨山水首頁與遊戲化：作戰卡、評分評�
   - 排程最後執行時間存在 `journal_push_log` 的 `event_key='tick'`；首頁超過 1 小時沒跑會顯示灰字。
   - **Apple 推播回 403 `BadJwtToken` = VAPID JWT 不合格**（2026-11-13 實測：subject 是 `mailto:…@example.invalid`）。subject 已寫死在 `api/_lib/push.ts`，Vercel 上的 `VAPID_SUBJECT` 沒在用。診斷：`/api/notify/tick?test=1`（帶 cron 密鑰）送測試推播並回報公私鑰是否一致；`vercel env rm` 要互動確認，CLI 加 `-y` 也會靜默失敗。
   - iOS 只有從主畫面開的 PWA 能訂閱推播；service worker 由 workbox `importScripts('push-sw.js')` 載入（`public/push-sw.js`）。
+- **BX 圖表 → 作戰卡草稿（2026-12-08）**：規格 `docs/superpowers/specs/2026-12-08-chart-card-drafts-design.md`。BX 圖表（https://bingx-chart.vercel.app，原始碼 `C:\Users\Sean\OneDrive - 長庚大學\桌面\PROBLEM\bingx-chart\index.html`，單檔，`npx vercel deploy --prod --yes` 部署；那個資料夾的 git 根目錄是整個使用者目錄，**不要在那裡 commit**）選倉位 → `POST /api/chart/draft`（Bearer 連結碼，CORS 只允許圖表網域）→ `journal_card_drafts` → 首頁／收件匣「開卡」→ `/card/new?draft=<id>`。連結碼只存 SHA-256（`journal_settings.chart_token_hash`），在「我」頁產生；圖表端存 localStorage `bxc:journal`，不進圖表的 Upstash 同步。`src/lib/chartDraft.ts` 被函數 import，只能有 type import。
+- **2026-12-08 使用者清空全部紀錄**，改記 100 USDT 帳戶（同一個 BingX 帳號，同步起點設為清空當下）。清空前的備份在 `C:\tradding_dialog_backup\2026-12-08\`（各表 JSON＋全部截圖）。
 - **對帳**：手動記的時間常差很多，用「30 分鐘內」或「同一天且進場價差 0.3% 內」，整批價差最小的先配（`assignMatches`），不要逐筆依時間配。
 - **作戰卡**：進場當天（台北 24:00 前）補完就算有（2026-10-12 使用者決定）。
 - **不用 `alert()`／`confirm()`／`prompt()`**（SPEC §8），二次確認一律做成頁面內區塊。
