@@ -1,11 +1,12 @@
 // GET|POST /api/notify/tick — 外部 cron 每 5 分鐘打一次（header Authorization: Bearer <NOTIFY_CRON_SECRET>）。
 //   ?dryRun=1 → 只回傳會推什麼，不送、不寫紀錄。
-// 找 BingX 新開倉／平倉與每日 22:00 待標記提醒，推播到擁有者的裝置。
+// 找 BingX 平倉與每日 22:00 待標記提醒，推播到擁有者的裝置。
+// 開倉不推（2026-12-08 使用者決定）：開倉改由 BX 圖表送作戰卡草稿，開倉推播會多建一筆紀錄。
 // 用 service role（見 api/_lib/admin.ts 的限制）：不寫任何交易，交易由 App 用使用者 JWT 寫。
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { needsTag, untaggedOpen } from '../../src/lib/quickTag.js'
+import { needsTag } from '../../src/lib/quickTag.js'
 import type { RawTrade } from '../../src/lib/types.js'
-import { closeEvents, dailyEvent, openEvents, payloadOf, DAILY_HOUR, type BxOpenPosition, type PushEvent } from '../../src/notify/events.js'
+import { closeEvents, dailyEvent, payloadOf, DAILY_HOUR, type PushEvent } from '../../src/notify/events.js'
 import type { BxPosition } from '../../src/sync/bingx.js'
 import { adminClient, cronAuthorized } from '../_lib/admin.js'
 import { json } from '../_lib/auth.js'
@@ -47,17 +48,16 @@ async function handle(req: Request): Promise<Response> {
       return json({ subs: 0, events: [] })
     }
 
-    const positions = ((await bingxSigned<BxOpenPosition[]>('/openApi/swap/v2/user/positions', {})) ?? []).filter((p) => Number(p.positionAmt ?? 1) !== 0)
     const history = await recentClosed(now)
 
     // 已經在 App 裡標過的（先開 App、或從收件匣標的）就不推
-    const done = await taggedKeys(supa, ownerId, [...positions.map((p) => p.positionId), ...history.map((p) => p.positionId)])
+    const done = await taggedKeys(supa, ownerId, history.map((p) => p.positionId))
     const skip = new Set([...sent, ...done])
-    const events: PushEvent[] = [...openEvents(positions, skip, now), ...closeEvents(history, skip, now)]
+    const events: PushEvent[] = closeEvents(history, skip, now)
     // 每日提醒只在台北 22 點那一小時才需要計數，其他時間省掉查詢
     const tpeHour = new Date(now + 8 * HOUR).getUTCHours()
     if (tpeHour === DAILY_HOUR) {
-      const daily = dailyEvent(await pendingCount(supa, ownerId, positions, now), sent, now)
+      const daily = dailyEvent(await pendingCount(supa, ownerId, now), sent, now)
       if (daily) events.push(daily)
     }
 
@@ -116,8 +116,8 @@ async function recentClosed(now: number): Promise<BxPosition[]> {
   return out
 }
 
-/** 待標記數：日誌裡的（同收件匣 needsTag）＋ BingX 持倉中但日誌沒有紀錄的。只讀。 */
-async function pendingCount(supa: SupabaseClient, ownerId: string, positions: BxOpenPosition[], now: number): Promise<number> {
+/** 待標記數：日誌裡的（同收件匣 needsTag）。只讀。 */
+async function pendingCount(supa: SupabaseClient, ownerId: string, now: number): Promise<number> {
   const { data, error } = await supa
     .from('journal_trades')
     .select('opened_at, closed_at, card_at, reviewed_at, abandoned_at, gamified, source, external_id')
@@ -125,28 +125,17 @@ async function pendingCount(supa: SupabaseClient, ownerId: string, positions: Bx
     .eq('source', 'bingx')
     .or(`closed_at.is.null,closed_at.gte.${new Date(now - 7 * DAY).toISOString()}`)
   if (error) throw new Error(error.message)
-  const rows = (data ?? []) as RawTrade[]
-  const ids = positions.map((p) => p.positionId)
-  let known: { external_id: string | null }[] = []
-  if (ids.length) {
-    const r = await supa.from('journal_trades').select('external_id').eq('user_id', ownerId).in('external_id', ids)
-    if (r.error) throw new Error(r.error.message)
-    known = r.data ?? []
-  }
-  return rows.filter((t) => needsTag(t, now)).length + untaggedOpen(positions, known).length
+  return ((data ?? []) as RawTrade[]).filter((t) => needsTag(t, now)).length
 }
 
-/** 日誌裡已標過的倉位 → 視同已推：有作戰卡的不推開倉，已檢討的不推平倉 */
+/** 日誌裡已檢討的倉位 → 視同已推，不推平倉 */
 async function taggedKeys(supa: SupabaseClient, ownerId: string, ids: string[]): Promise<string[]> {
   if (!ids.length) return []
   const { data, error } = await supa
     .from('journal_trades')
-    .select('external_id, card_at, reviewed_at')
+    .select('external_id, reviewed_at')
     .eq('user_id', ownerId)
     .in('external_id', [...new Set(ids)])
   if (error) throw new Error(error.message)
-  return (data ?? []).flatMap((r: { external_id: string; card_at: string | null; reviewed_at: string | null }) => [
-    ...(r.card_at ? [`open:${r.external_id}`] : []),
-    ...(r.reviewed_at ? [`close:${r.external_id}`] : []),
-  ])
+  return (data ?? []).flatMap((r: { external_id: string; reviewed_at: string | null }) => (r.reviewed_at ? [`close:${r.external_id}`] : []))
 }
