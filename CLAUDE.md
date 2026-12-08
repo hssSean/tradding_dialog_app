@@ -46,7 +46,8 @@ v2（2026-10-04）加上夜墨山水首頁與遊戲化：作戰卡、評分評�
   - **Apple 推播回 403 `BadJwtToken` = VAPID JWT 不合格**（2026-11-13 實測：subject 是 `mailto:…@example.invalid`）。subject 已寫死在 `api/_lib/push.ts`，Vercel 上的 `VAPID_SUBJECT` 沒在用。診斷：`/api/notify/tick?test=1`（帶 cron 密鑰）送測試推播並回報公私鑰是否一致；`vercel env rm` 要互動確認，CLI 加 `-y` 也會靜默失敗。
   - iOS 只有從主畫面開的 PWA 能訂閱推播；service worker 由 workbox `importScripts('push-sw.js')` 載入（`public/push-sw.js`）。
 - **BX 圖表 → 作戰卡草稿（2026-12-08）**：規格 `docs/superpowers/specs/2026-12-08-chart-card-drafts-design.md`。BX 圖表（https://bingx-chart.vercel.app，原始碼 `C:\Users\Sean\OneDrive - 長庚大學\桌面\PROBLEM\bingx-chart\index.html`，單檔，`npx vercel deploy --prod --yes` 部署；那個資料夾的 git 根目錄是整個使用者目錄，**不要在那裡 commit**）選倉位 → `POST /api/chart/draft`（Bearer 連結碼，CORS 只允許圖表網域）→ `journal_card_drafts` → 首頁／收件匣「開卡」→ `/card/new?draft=<id>`。連結碼只存 SHA-256（`journal_settings.chart_token_hash`），在「我」頁產生；圖表端存 localStorage `bxc:journal`，不進圖表的 Upstash 同步。`src/lib/chartDraft.ts` 被函數 import，只能有 type import。
-- **2026-12-08 使用者清空全部紀錄**，改記 100 USDT 帳戶（同一個 BingX 帳號，同步起點設為清空當下）。清空前的備份在 `C:\tradding_dialog_backup\2026-12-08\`（各表 JSON＋全部截圖）。
+- **2026-12-08 使用者清空全部紀錄**，改記 100 USDT 帳戶（同一個 BingX 帳號）。備份在 `C:\tradding_dialog_backup\2026-12-08\` 與 `…\2026-12-08-2\`（各表 JSON＋全部截圖）。
+  - **清空日誌一定要設 `journal_settings.bingx_sync_floor = now()`**：同步起點是 `bingx_synced_at` 往前重疊一天，只設 `bingx_synced_at` 會把前一天的倉位匯回來（第一次清空就發生了）。`syncStartMs` 以 floor 為硬下限。
 - **對帳**：手動記的時間常差很多，用「30 分鐘內」或「同一天且進場價差 0.3% 內」，整批價差最小的先配（`assignMatches`），不要逐筆依時間配。
 - **作戰卡**：進場當天（台北 24:00 前）補完就算有（2026-10-12 使用者決定）。
 - **不用 `alert()`／`confirm()`／`prompt()`**（SPEC §8），二次確認一律做成頁面內區塊。
