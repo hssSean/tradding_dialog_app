@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { syncStartMs } from '../src/sync/bingx'
+import { clampToFloor, syncStartMs } from '../src/sync/bingx'
 
 const DAY = 86_400_000
 const now = Date.parse('2026-12-08T07:00:00Z')
@@ -18,5 +18,14 @@ describe('syncStartMs', () => {
   })
   it('最多回溯 89 天', () => {
     expect(syncStartMs({ syncedAt: '2026-01-01T00:00:00Z', floor: null, firstTradeAt: null }, now)).toBe(now - 89 * DAY)
+  })
+})
+
+describe('clampToFloor', () => {
+  it('前端傳來的起點早於下限，以下限為準；沒有下限照用', () => {
+    const floor = '2026-12-08T07:01:31.815Z'
+    expect(clampToFloor(Date.parse('2026-12-07T07:01:31Z'), floor)).toBe(Date.parse(floor))
+    expect(clampToFloor(Date.parse('2026-12-09T00:00:00Z'), floor)).toBe(Date.parse('2026-12-09T00:00:00Z'))
+    expect(clampToFloor(123, null)).toBe(123)
   })
 })

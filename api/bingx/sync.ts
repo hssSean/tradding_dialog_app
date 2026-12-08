@@ -8,6 +8,7 @@ import {
   assignMatches,
   convertPosition,
   mergePatch,
+  clampToFloor,
   syncStartMs,
   toBingxSymbol,
   toJournalSymbol,
@@ -90,8 +91,11 @@ async function plan(supa: SupabaseClient): Promise<{ start: number; symbols: str
   return { start, symbols: [...symbols].sort() }
 }
 
-async function syncSymbol(supa: SupabaseClient, bxSymbol: string, start: number, dryRun: boolean) {
+async function syncSymbol(supa: SupabaseClient, bxSymbol: string, requestedStart: number, dryRun: boolean) {
   const now = Date.now()
+  const { data: floorRow, error: floorError } = await supa.from('journal_settings').select('bingx_sync_floor').maybeSingle()
+  if (floorError) throw new Error(floorError.message)
+  const start = clampToFloor(requestedStart, floorRow?.bingx_sync_floor ?? null)
   const symbol = toBingxSymbol(bxSymbol)
 
   // 已平倉的倉位（分頁）。⚠ pageIndex 從 0 開始：文件寫「預設 1」，實測 1 是第二頁（2026-10-12）

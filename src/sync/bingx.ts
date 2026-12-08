@@ -87,6 +87,11 @@ export function syncStartMs(s: { syncedAt: string | null; floor: string | null; 
   return Math.max(start, now - 89 * SYNC_DAY)
 }
 
+/** 逐幣同步時伺服器自己再套一次下限，不信任前端傳來的起點（2026-12-08 清空後仍被匯回，原因沒重現出來） */
+export function clampToFloor(start: number, floor: string | null): number {
+  return floor ? Math.max(start, Date.parse(floor)) : start
+}
+
 export const toJournalSymbol = (s: string) => s.replace('-', '')
 /** 'ADAUSDT' → 'ADA-USDT' */
 export const toBingxSymbol = (s: string) => (s.includes('-') ? s : s.replace(/USDT$/, '-USDT'))
