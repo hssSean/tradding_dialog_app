@@ -208,3 +208,7 @@ alter table journal_trade_images add column timeframe text not null default '';
 alter table journal_trade_images drop constraint journal_trade_images_trade_id_kind_key;
 alter table journal_trade_images add constraint journal_trade_images_slot unique (trade_id, kind, timeframe);
 alter table journal_card_drafts add column images jsonb not null default '[]';  -- [{timeframe, path}]
+
+-- ── 2026-12-08 資料庫層下限保護（見 migrations/2026-12-08-sync-floor-guard.sql）────────
+-- journal_trades BEFORE INSERT trigger journal_guard_sync_floor：source='bingx' 且 closed_at < bingx_sync_floor 的列靜默略過，
+-- 記到 journal_sync_blocked（含 request.headers），用來追是哪個部署在寫。
