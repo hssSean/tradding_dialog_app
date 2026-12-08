@@ -16,6 +16,8 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // 註冊改在 src/lib/pwaUpdate.ts：回到前景時檢查新版
+      injectRegister: false,
       // manifest 用 public/manifest.webmanifest（交接包提供），不讓外掛另外產生
       manifest: false,
       includeAssets: ['icons/*.png', 'icons/*.svg', 'manifest.webmanifest'],

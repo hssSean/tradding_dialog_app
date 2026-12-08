@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import AuthGate from './components/AuthGate'
 import Layout from './components/Layout'
+import { setupPwaUpdate } from './lib/pwaUpdate'
 import { SyncProvider } from './lib/sync'
 import './index.css'
 import './components/home/home.css'
@@ -18,6 +19,8 @@ import Tag from './pages/Tag'
 import TradeDetail from './pages/TradeDetail'
 import TradeList from './pages/TradeList'
 import WeeklyReview from './pages/WeeklyReview'
+
+setupPwaUpdate()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
