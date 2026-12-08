@@ -22,6 +22,9 @@ export default defineConfig({
       manifest: false,
       includeAssets: ['icons/*.png', 'icons/*.svg', 'manifest.webmanifest'],
       workbox: {
+        // injectRegister: false 時外掛不會自動開這兩個；沒開的話新版 SW 會一直卡在 waiting（2026-12-08 實測）
+        skipWaiting: true,
+        clientsClaim: true,
         // 推播與點擊處理（public/push-sw.js）
         importScripts: ['push-sw.js'],
         // Google Fonts 走執行期快取，離線時楷書仍可用
