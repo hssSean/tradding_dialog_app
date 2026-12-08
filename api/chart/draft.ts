@@ -46,16 +46,22 @@ export async function POST(req: Request): Promise<Response> {
   if (!value) return reply({ error: errors.join('、') }, 400)
 
   const id = crypto.randomUUID()
-  let imagePath: string | null = null
-  if (value.image) {
-    imagePath = `${ownerId}/drafts/${id}.jpg`
-    const { error } = await supa.storage.from(BUCKET).upload(imagePath, Buffer.from(value.image, 'base64'), { contentType: 'image/jpeg' })
-    if (error) return reply({ error: `截圖上傳失敗：${error.message}` }, 500)
+  // 多週期截圖：<owner>/drafts/<id>-<週期>.jpg（單張：<id>.jpg）
+  const images: { timeframe: string; path: string }[] = []
+  const cleanup = () => (images.length ? supa.storage.from(BUCKET).remove(images.map((i) => i.path)) : Promise.resolve())
+  for (const img of value.images) {
+    const path = `${ownerId}/drafts/${id}${img.timeframe ? `-${img.timeframe}` : ''}.jpg`
+    const { error } = await supa.storage.from(BUCKET).upload(path, Buffer.from(img.image, 'base64'), { contentType: 'image/jpeg' })
+    if (error) {
+      await cleanup()
+      return reply({ error: `截圖上傳失敗：${error.message}` }, 500)
+    }
+    images.push({ timeframe: img.timeframe, path })
   }
-  const { image: _image, ...row } = value
-  const { error } = await supa.from('journal_card_drafts').insert({ ...row, id, user_id: ownerId, image_path: imagePath })
+  const { images: _images, ...row } = value
+  const { error } = await supa.from('journal_card_drafts').insert({ ...row, id, user_id: ownerId, images })
   if (error) {
-    if (imagePath) await supa.storage.from(BUCKET).remove([imagePath])
+    await cleanup()
     return reply({ error: error.message }, 500)
   }
   return reply({ ok: true, id })

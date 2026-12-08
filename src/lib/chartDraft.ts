@@ -5,8 +5,19 @@ import type { Direction } from './types'
 
 /** 草稿有效期：24 小時 */
 export const DRAFT_TTL_MS = 24 * 3_600_000
-/** 截圖 base64 上限（解碼後約 3 MB；Vercel 函數 body 上限 4.5 MB） */
-const MAX_IMAGE_B64 = 4 * 1024 * 1024
+/** 所有截圖 base64 合計上限（Vercel 函數 body 上限 4.5 MB） */
+const MAX_IMAGES_B64 = 4 * 1024 * 1024
+const MAX_IMAGES = 4
+/** BX 圖表一次送的週期，也是詳情頁的分頁順序 */
+export const MULTI_TFS = ['4h', '1h', '15m', '5m'] as const
+const TF_RE = /^[0-9]{1,3}[a-zA-Z]{1,2}$/
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/
+
+export interface DraftImage {
+  /** '' = 單張圖（舊版圖表） */
+  timeframe: string
+  path: string
+}
 
 export interface CardDraft {
   id: string
@@ -17,7 +28,9 @@ export interface CardDraft {
   planned_stop: number
   planned_target: number | null
   timeframe: string | null
+  /** 舊欄位，2026-12-08 起改用 images */
   image_path: string | null
+  images: DraftImage[]
   created_at: string
   used_at: string | null
 }
@@ -29,8 +42,8 @@ export interface DraftInput {
   planned_stop: number
   planned_target: number | null
   timeframe: string | null
-  /** JPEG base64（不含 data: 前綴） */
-  image: string | null
+  /** JPEG base64（不含 data: 前綴）；timeframe '' = 單張 */
+  images: { timeframe: string; image: string }[]
 }
 
 const num = (v: unknown): number | null => {
@@ -58,13 +71,8 @@ export function parseDraftBody(body: unknown): { value: DraftInput | null; error
   const target = hasTarget ? num(b.target) : null
   if (hasTarget && target === null) errors.push('目標價要是大於 0 的數字')
   const tf = typeof b.timeframe === 'string' && b.timeframe.trim() ? b.timeframe.trim() : null
-  if (tf !== null && !/^[0-9]{1,3}[a-zA-Z]{1,2}$/.test(tf)) errors.push('週期格式錯誤')
-  let image: string | null = null
-  if (typeof b.image === 'string' && b.image) {
-    if (b.image.length > MAX_IMAGE_B64) errors.push('截圖太大')
-    else if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b.image)) errors.push('截圖格式錯誤')
-    else image = b.image
-  }
+  if (tf !== null && !TF_RE.test(tf)) errors.push('週期格式錯誤')
+  const images = parseImages(b, errors)
 
   if (errors.length) return { value: null, errors }
   return {
@@ -75,10 +83,68 @@ export function parseDraftBody(body: unknown): { value: DraftInput | null; error
       planned_stop: stop!,
       planned_target: target,
       timeframe: tf,
-      image,
+      images,
     },
     errors,
   }
+}
+
+/** images: [{timeframe, image}]（多週期）；image: string（舊版單張） */
+function parseImages(b: Record<string, unknown>, errors: string[]): { timeframe: string; image: string }[] {
+  let raw: unknown[] = []
+  if (b.images !== undefined && b.images !== null) {
+    if (!Array.isArray(b.images)) {
+      errors.push('截圖格式錯誤')
+      return []
+    }
+    raw = b.images
+  } else if (typeof b.image === 'string' && b.image) raw = [{ timeframe: '', image: b.image }]
+  if (raw.length > MAX_IMAGES) {
+    errors.push(`截圖最多 ${MAX_IMAGES} 張`)
+    return []
+  }
+  const out: { timeframe: string; image: string }[] = []
+  for (const r of raw) {
+    const o = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
+    const timeframe = typeof o.timeframe === 'string' ? o.timeframe.trim() : ''
+    if (timeframe !== '' && !TF_RE.test(timeframe)) {
+      errors.push('週期格式錯誤')
+      return []
+    }
+    if (typeof o.image !== 'string' || !B64_RE.test(o.image)) {
+      errors.push('截圖格式錯誤')
+      return []
+    }
+    if (out.some((x) => x.timeframe === timeframe)) {
+      errors.push('截圖週期重複')
+      return []
+    }
+    out.push({ timeframe, image: o.image })
+  }
+  if (out.reduce((n, x) => n + x.image.length, 0) > MAX_IMAGES_B64) {
+    errors.push('截圖太大')
+    return []
+  }
+  return out
+}
+
+/** '4h' → '4H'、'15m' → '15m'（跟 BX 圖表的週期列一樣） */
+export const tfLabel = (tf: string) => tf.replace(/[hdw]$/, (c) => c.toUpperCase())
+
+/** 週期長的在前；'' 或不認得的放最後 */
+export function sortByTimeframe<T extends { timeframe: string }>(list: T[]): T[] {
+  const sec = (tf: string) => {
+    const m = /^(\d+)([a-zA-Z]+)$/.exec(tf)
+    if (!m) return -1
+    const unit: Record<string, number> = { m: 60, h: 3600, H: 3600, d: 86400, D: 86400, w: 604800, W: 604800, M: 2592000 }
+    return Number(m[1]) * (unit[m[2]] ?? 0)
+  }
+  return [...list].sort((a, b) => sec(b.timeframe) - sec(a.timeframe))
+}
+
+/** 草稿所有截圖的路徑（含舊欄位） */
+export function draftImagePaths(d: Pick<CardDraft, 'image_path' | 'images'>): string[] {
+  return [...(d.image_path ? [d.image_path] : []), ...(d.images ?? []).map((i) => i.path)]
 }
 
 /** 草稿 → 作戰卡表單（沒有進場時間） */

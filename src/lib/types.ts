@@ -109,6 +109,8 @@ export interface TradeImage {
   trade_id: string
   user_id: string
   kind: ImageKind
+  /** '' = 單張圖（自動 K 線圖或使用者上傳）；'4h'／'1h'／'15m'／'5m' = BX 圖表送來的多週期進場圖 */
+  timeframe: string
   path: string
   size_bytes: number
   caption: string | null

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import DraftBanner from '../components/DraftBanner'
 import EntryFields from '../components/EntryFields'
@@ -6,8 +6,8 @@ import { EmotionPicker } from '../components/game'
 import ImagePicker from '../components/ImagePicker'
 import { Button, Errors, LoadError, Loading, PageHeader } from '../components/ui'
 import { DEBUFF_NAMES } from '../game/rules'
-import { type CardDraft, draftToForm } from '../lib/chartDraft'
-import { cardDraftImage, createTrade, getCardDraft, markCardDraftUsed, uploadImage } from '../lib/db'
+import { type CardDraft, draftToForm, tfLabel } from '../lib/chartDraft'
+import { cardDraftImages, createTrade, getCardDraft, markCardDraftUsed, uploadImage } from '../lib/db'
 import { toLocalInput } from '../lib/format'
 import { type EntryForm, emptyEntryForm, parseEntry } from '../lib/forms'
 import { recentSymbols } from '../lib/trade'
@@ -21,7 +21,8 @@ import { type Journal, useJournal } from '../lib/useJournal'
  */
 type Mode = 'card' | 'late'
 
-type FromChart = { draft: CardDraft; image: Blob | null } | null
+/** BX 圖表草稿：images 是多週期圖（長週期在前）；單張舊版的 timeframe 為 '' */
+type FromChart = { draft: CardDraft; images: { timeframe: string; blob: Blob }[] } | null
 
 export default function NewTrade({ mode }: { mode: Mode }) {
   const { data, error, reload } = useJournal()
@@ -31,7 +32,7 @@ export default function NewTrade({ mode }: { mode: Mode }) {
     if (mode !== 'card' || !draftId) return null
     const d = await getCardDraft(draftId)
     if (!d) throw new Error('這張草稿已經用過或過期了')
-    return { draft: d, image: await cardDraftImage(d).catch(() => null) }
+    return { draft: d, images: await cardDraftImages(d).catch(() => []) }
   }, [draftId, mode])
   if (error) return <LoadError error={error} onRetry={reload} />
   if (chart.error) return <LoadError error={chart.error} />
@@ -46,7 +47,9 @@ function EntryPage({ journal, mode, fromChart }: { journal: Journal; mode: Mode;
     fromChart ? `draft:card:${fromChart.draft.id}` : mode === 'card' ? 'draft:card' : 'draft:new',
     fromChart ? draftToForm(fromChart.draft) : emptyEntryForm(mode === 'card' ? '' : toLocalInput(new Date().toISOString())),
   )
-  const [image, setImage] = useState<Blob | null>(fromChart?.image ?? null)
+  // 多週期圖直接帶過去（不能換）；單張圖照舊放進截圖欄，可以換
+  const multi = fromChart?.images.filter((i) => i.timeframe) ?? []
+  const [image, setImage] = useState<Blob | null>(fromChart?.images.find((i) => !i.timeframe)?.blob ?? null)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -78,6 +81,7 @@ function EntryPage({ journal, mode, fromChart }: { journal: Journal; mode: Mode;
       const trade = await createTrade(value)
       draft.clear()
       if (image) await uploadImage(trade.id, 'entry', image).catch(() => undefined)
+      for (const m of multi) await uploadImage(trade.id, 'entry', m.blob, { timeframe: m.timeframe }).catch(() => undefined)
       if (fromChart) await markCardDraftUsed(fromChart.draft).catch(() => undefined)
       navigate(mode === 'card' ? `/trade/${trade.id}` : '/log', { replace: true })
     } catch (e) {
@@ -108,7 +112,9 @@ function EntryPage({ journal, mode, fromChart }: { journal: Journal; mode: Mode;
       )}
       {fromChart && (
         <p className="mb-4 rounded-md border border-moon/40 p-3 text-sm text-paper-dim">
-          從 BX 圖表帶入進場、止損、目標{fromChart.image ? '和截圖' : ''}。補上 setup、理由和情緒再存。
+          從 BX 圖表帶入進場、止損、目標
+          {multi.length ? `和 ${multi.map((m) => tfLabel(m.timeframe)).join('／')} 截圖` : image ? '和截圖' : ''}
+          。補上 setup、理由和情緒再存。
         </p>
       )}
       {mode === 'card' && cooldown && (
@@ -126,7 +132,15 @@ function EntryPage({ journal, mode, fromChart }: { journal: Journal; mode: Mode;
           withOpenTime={mode === 'late'}
         />
         <EmotionPicker value={f.emotion} onChange={(v) => setForm({ ...f, emotion: v })} />
-        <ImagePicker label="進場截圖" value={image} onChange={setImage} />
+        {multi.length ? (
+          <div className="grid grid-cols-2 gap-2">
+            {multi.map((m) => (
+              <BlobThumb key={m.timeframe} blob={m.blob} label={tfLabel(m.timeframe)} />
+            ))}
+          </div>
+        ) : (
+          <ImagePicker label="進場截圖" value={image} onChange={setImage} />
+        )}
         <Errors errors={errors} />
 
         {confirming && (
@@ -146,5 +160,21 @@ function EntryPage({ journal, mode, fromChart }: { journal: Journal; mode: Mode;
         </Button>
       </div>
     </>
+  )
+}
+
+/** 草稿截圖縮圖 */
+function BlobThumb({ blob, label }: { blob: Blob; label: string }) {
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    const u = URL.createObjectURL(blob)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [blob])
+  return (
+    <figure className="space-y-1">
+      {url && <img src={url} alt={`${label} 截圖`} className="aspect-video w-full rounded-md bg-ink object-cover" />}
+      <figcaption className="text-center text-xs text-paper-dim">{label}</figcaption>
+    </figure>
   )
 }

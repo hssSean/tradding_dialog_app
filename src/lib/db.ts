@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { BxOpenPosition } from '../notify/events'
 import { fillStopPatch } from '../sync/bingx'
 import { closeTagPatch, openTagPatch, type CloseTagInput, type OpenTagInput } from './quickTag'
-import { activeDrafts, newChartToken, sha256Hex, type CardDraft } from './chartDraft'
+import { activeDrafts, draftImagePaths, newChartToken, sha256Hex, sortByTimeframe, type CardDraft } from './chartDraft'
 import { autoKeyOf } from './chartShots'
 import { currentStop, normalizeSymbol } from './trade'
 import type { DailyNote, Direction, Emotion, EntryInput, ExitInput, ImageKind, RawTrade, Settings, Setup, Trade, TradeImage, WeeklyReview } from './types'
@@ -282,12 +282,12 @@ export async function fetchKlines(symbol: string, interval: string, startTime: n
 // ── 截圖 ────────────────────────────────────────────────
 
 /** 所有截圖的標註資訊（不含檔案），給遊戲化引擎算功課與經驗值 */
-export async function listImageMeta(): Promise<Pick<TradeImage, 'trade_id' | 'kind' | 'path' | 'caption' | 'captioned_at'>[]> {
+export async function listImageMeta(): Promise<Pick<TradeImage, 'trade_id' | 'kind' | 'timeframe' | 'path' | 'caption' | 'captioned_at'>[]> {
   return must(
     await supabase
       .from('journal_trade_images')
-      .select('trade_id, kind, path, caption, captioned_at')
-      .returns<Pick<TradeImage, 'trade_id' | 'kind' | 'path' | 'caption' | 'captioned_at'>[]>(),
+      .select('trade_id, kind, timeframe, path, caption, captioned_at')
+      .returns<Pick<TradeImage, 'trade_id' | 'kind' | 'timeframe' | 'path' | 'caption' | 'captioned_at'>[]>(),
   )
 }
 
@@ -305,17 +305,19 @@ export async function listImages(tradeId: string): Promise<TradeImage[]> {
 /**
  * 每次上傳用新檔名，避免簽名網址拿到 CDN 快取的舊圖；舊檔在新檔寫入後刪除。
  * autoKey：K 線自動截圖的指紋，檔名為 `{kind}-auto-{指紋}-{時間}.jpg`；只取代自動圖，使用者上傳的圖絕不覆蓋。
+ * timeframe：多週期進場圖的週期（'4h' 等），每個週期一格；預設 '' 是原本的單張圖。
  */
-export async function uploadImage(tradeId: string, kind: ImageKind, blob: Blob, opts: { autoKey?: string } = {}): Promise<void> {
+export async function uploadImage(tradeId: string, kind: ImageKind, blob: Blob, opts: { autoKey?: string; timeframe?: string } = {}): Promise<void> {
   const uid = await userId()
-  const path = `${uid}/${tradeId}/${kind}-${opts.autoKey ? `auto-${opts.autoKey}-` : ''}${Date.now()}.jpg`
-  const old = (await listImages(tradeId)).find((i) => i.kind === kind)
+  const timeframe = opts.timeframe ?? ''
+  const path = `${uid}/${tradeId}/${kind}-${timeframe ? `${timeframe}-` : ''}${opts.autoKey ? `auto-${opts.autoKey}-` : ''}${Date.now()}.jpg`
+  const old = (await listImages(tradeId)).find((i) => i.kind === kind && i.timeframe === timeframe)
   if (old && opts.autoKey && autoKeyOf(old.path) === undefined) return
   check(await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' }))
   check(
     await supabase
       .from('journal_trade_images')
-      .upsert({ trade_id: tradeId, kind, path, size_bytes: blob.size }, { onConflict: 'trade_id,kind' }),
+      .upsert({ trade_id: tradeId, kind, timeframe, path, size_bytes: blob.size }, { onConflict: 'trade_id,kind,timeframe' }),
   )
   if (old) await supabase.storage.from(BUCKET).remove([old.path])
 }
@@ -433,20 +435,27 @@ export async function getCardDraft(id: string): Promise<CardDraft | null> {
 }
 
 /** 草稿截圖下載成 Blob，帶入作戰卡的進場截圖 */
-export async function cardDraftImage(d: CardDraft): Promise<Blob | null> {
-  if (!d.image_path) return null
-  const { data } = await supabase.storage.from(BUCKET).download(d.image_path)
-  return data ?? null
+export async function cardDraftImages(d: CardDraft): Promise<{ timeframe: string; blob: Blob }[]> {
+  const list = d.images?.length ? d.images : d.image_path ? [{ timeframe: '', path: d.image_path }] : []
+  const out = await Promise.all(
+    list.map(async (i) => {
+      const { data } = await supabase.storage.from(BUCKET).download(i.path)
+      return data ? { timeframe: i.timeframe, blob: data } : null
+    }),
+  )
+  return sortByTimeframe(out.filter((x): x is { timeframe: string; blob: Blob } => x !== null))
 }
 
 /** 存成作戰卡後：標記已用，刪掉草稿截圖（已另外上傳成交易截圖） */
 export async function markCardDraftUsed(d: CardDraft): Promise<void> {
   check(await supabase.from('journal_card_drafts').update({ used_at: nowIso() }).eq('id', d.id))
-  if (d.image_path) await supabase.storage.from(BUCKET).remove([d.image_path])
+  const paths = draftImagePaths(d)
+  if (paths.length) await supabase.storage.from(BUCKET).remove(paths)
 }
 
 export async function discardCardDraft(d: CardDraft): Promise<void> {
-  if (d.image_path) await supabase.storage.from(BUCKET).remove([d.image_path])
+  const paths = draftImagePaths(d)
+  if (paths.length) await supabase.storage.from(BUCKET).remove(paths)
   check(await supabase.from('journal_card_drafts').delete().eq('id', d.id))
 }
 

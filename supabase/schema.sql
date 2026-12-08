@@ -201,3 +201,10 @@ create policy journal_own on journal_card_drafts for all using (user_id = auth.u
 
 -- ── 2026-12-08 同步硬下限（見 migrations/2026-12-08-sync-floor.sql）────────
 alter table journal_settings add column bingx_sync_floor timestamptz;  -- 平倉早於此時間的倉位永不匯入（清空日誌時設定）
+
+-- ── 2026-12-08 多週期截圖（見 migrations/2026-12-08-multi-tf-shots.sql）────────
+-- timeframe = '' 是原本的單張圖；圖表送來的四張是 '4h'／'1h'／'15m'／'5m'
+alter table journal_trade_images add column timeframe text not null default '';
+alter table journal_trade_images drop constraint journal_trade_images_trade_id_kind_key;
+alter table journal_trade_images add constraint journal_trade_images_slot unique (trade_id, kind, timeframe);
+alter table journal_card_drafts add column images jsonb not null default '[]';  -- [{timeframe, path}]

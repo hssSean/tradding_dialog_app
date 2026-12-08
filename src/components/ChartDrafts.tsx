@@ -29,7 +29,7 @@ export default function ChartDrafts() {
             <p className="text-paper">
               {d.symbol} · {DIRECTION_LABELS[d.direction]}
               {d.timeframe ? ` · ${d.timeframe}` : ''}
-              {d.image_path ? ' · 附截圖' : ''}
+              {d.images?.length ? ` · ${d.images.length} 張圖` : d.image_path ? ' · 附截圖' : ''}
             </p>
             <p className="data text-xs text-paper-dim">
               進 {d.entry_price} · 損 {d.planned_stop}

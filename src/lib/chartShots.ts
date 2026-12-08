@@ -59,10 +59,17 @@ export interface ShotJob {
 
 /**
  * 要畫哪些自動截圖：已進場、沒放棄、止損已知，而且那一格是空的，或是指紋過期的自動圖。
- * 使用者上傳的圖絕不覆蓋。出場圖只給已平倉的交易。
+ * 使用者上傳的圖絕不覆蓋。出場圖只給已平倉的交易。有多週期進場圖（BX 圖表送來）的交易不畫進場圖。
  */
-export function shotsToDraw(trades: RawTrade[], images: { trade_id: string; kind: ImageKind; path: string }[], now: number): ShotJob[] {
-  const byslot = new Map(images.map((i) => [`${i.trade_id}:${i.kind}`, i.path]))
+export function shotsToDraw(
+  trades: RawTrade[],
+  images: { trade_id: string; kind: ImageKind; timeframe?: string; path: string }[],
+  now: number,
+): ShotJob[] {
+  // 只看單張圖那一格（timeframe ''）；有 BX 圖表多週期進場圖的交易不畫自動進場圖
+  const single = images.filter((i) => !i.timeframe)
+  const byslot = new Map(single.map((i) => [`${i.trade_id}:${i.kind}`, i.path]))
+  const multiEntry = new Set(images.filter((i) => i.timeframe && i.kind === 'entry').map((i) => i.trade_id))
   const out: ShotJob[] = []
   for (const t of trades) {
     if (!t.opened_at || t.abandoned_at || t.planned_stop === null) continue
@@ -70,6 +77,7 @@ export function shotsToDraw(trades: RawTrade[], images: { trade_id: string; kind
     const interval = intervalFor(t, now)
     const kinds: ImageKind[] = t.closed_at ? ['entry', 'exit'] : ['entry']
     for (const kind of kinds) {
+      if (kind === 'entry' && multiEntry.has(t.id)) continue
       const key = shotKey(t, kind, interval)
       const path = byslot.get(`${t.id}:${kind}`)
       if (path === undefined || (autoKeyOf(path) !== undefined && autoKeyOf(path) !== key)) out.push({ trade, kind, interval, key })

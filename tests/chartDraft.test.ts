@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeDrafts, DRAFT_TTL_MS, draftToForm, newChartToken, parseDraftBody, sameHash, sha256Hex, type CardDraft } from '../src/lib/chartDraft'
+import { activeDrafts, DRAFT_TTL_MS, draftToForm, newChartToken, parseDraftBody, sameHash, sha256Hex, sortByTimeframe, tfLabel, type CardDraft } from '../src/lib/chartDraft'
 
 const ok = { symbol: 'btc-usdt', direction: 'long', entry: 100, stop: 95, target: 110, timeframe: '15m' }
 
@@ -7,7 +7,7 @@ describe('parseDraftBody', () => {
   it('正常：幣種去掉 - 並轉大寫', () => {
     const { value, errors } = parseDraftBody(ok)
     expect(errors).toEqual([])
-    expect(value).toEqual({ symbol: 'BTCUSDT', direction: 'long', entry_price: 100, planned_stop: 95, planned_target: 110, timeframe: '15m', image: null })
+    expect(value).toEqual({ symbol: 'BTCUSDT', direction: 'long', entry_price: 100, planned_stop: 95, planned_target: 110, timeframe: '15m', images: [] })
   })
   it('目標可省略、價格可以是字串', () => {
     const { value, errors } = parseDraftBody({ ...ok, target: null, entry: '100.5', timeframe: undefined })
@@ -26,10 +26,20 @@ describe('parseDraftBody', () => {
     expect(parseDraftBody({ ...ok, symbol: 'BTC;drop' }).errors).toContain('幣種格式錯誤')
     expect(parseDraftBody({ ...ok, timeframe: 'x'.repeat(20) }).errors).toContain('週期格式錯誤')
   })
-  it('截圖：base64 上限 3 MB', () => {
-    expect(parseDraftBody({ ...ok, image: 'QUJD' }).value?.image).toBe('QUJD')
-    expect(parseDraftBody({ ...ok, image: 'A'.repeat(4 * 1024 * 1024 + 4) }).errors).toContain('截圖太大')
+  it('單張截圖（舊版圖表）→ timeframe 空字串', () => {
+    expect(parseDraftBody({ ...ok, image: 'QUJD' }).value?.images).toEqual([{ timeframe: '', image: 'QUJD' }])
     expect(parseDraftBody({ ...ok, image: 'not base64!' }).errors).toContain('截圖格式錯誤')
+  })
+  it('多週期截圖：最多 4 張、週期不重複、總量上限 4 MB', () => {
+    const imgs = ['4h', '1h', '15m', '5m'].map((timeframe) => ({ timeframe, image: 'QUJD' }))
+    expect(parseDraftBody({ ...ok, images: imgs }).value?.images).toEqual(imgs)
+    expect(parseDraftBody({ ...ok, images: [...imgs, { timeframe: '1d', image: 'QUJD' }] }).errors).toContain('截圖最多 4 張')
+    expect(parseDraftBody({ ...ok, images: [imgs[0], imgs[0]] }).errors).toContain('截圖週期重複')
+    expect(parseDraftBody({ ...ok, images: [{ timeframe: 'x;', image: 'QUJD' }] }).errors).toContain('週期格式錯誤')
+    expect(parseDraftBody({ ...ok, images: [{ timeframe: '4h', image: '!!' }] }).errors).toContain('截圖格式錯誤')
+    expect(parseDraftBody({ ...ok, images: 'x' }).errors).toContain('截圖格式錯誤')
+    const big = 'A'.repeat(1024 * 1024 + 4)
+    expect(parseDraftBody({ ...ok, images: ['4h', '1h', '15m', '5m'].map((timeframe) => ({ timeframe, image: big })) }).errors).toContain('截圖太大')
   })
 })
 
@@ -43,6 +53,7 @@ const draft = (o: Partial<CardDraft> = {}): CardDraft => ({
   planned_target: null,
   timeframe: '1H',
   image_path: null,
+  images: [],
   created_at: '2026-12-08T00:00:00.000Z',
   used_at: null,
   ...o,
@@ -94,5 +105,18 @@ describe('連結碼', () => {
     expect(sameHash('abcd', 'abce')).toBe(false)
     expect(sameHash('abc', 'abcd')).toBe(false)
     expect(sameHash('', '')).toBe(false)
+  })
+})
+
+describe('sortByTimeframe', () => {
+  it('長週期在前，空字串（單張）最後', () => {
+    const r = sortByTimeframe([{ timeframe: '5m' }, { timeframe: '' }, { timeframe: '4h' }, { timeframe: '15m' }, { timeframe: '1h' }])
+    expect(r.map((x) => x.timeframe)).toEqual(['4h', '1h', '15m', '5m', ''])
+  })
+})
+
+describe('tfLabel', () => {
+  it('小時、天、週大寫，分鐘不變', () => {
+    expect(['4h', '1h', '15m', '5m', '1d', '1w'].map(tfLabel)).toEqual(['4H', '1H', '15m', '5m', '1D', '1W'])
   })
 })

@@ -25,6 +25,7 @@ import { useAsync } from '../lib/useAsync'
 import { useJournal } from '../lib/useJournal'
 import { useSync } from '../lib/sync'
 import { generateMissingShots } from '../lib/autoShots'
+import { sortByTimeframe, tfLabel } from '../lib/chartDraft'
 import { autoKeyOf } from '../lib/chartShots'
 
 // 圖表套件約 160 KB，只在打開詳情頁時載入
@@ -566,7 +567,11 @@ function ImagesCard({ t }: { t: Trade }) {
         <Loading />
       ) : (
         <div className="space-y-5">
-          <ImageSlot kind="entry" label="進場" tradeId={t.id} images={images.data ?? []} onUploaded={images.reload} />
+          {(images.data ?? []).some((i) => i.kind === 'entry' && i.timeframe) ? (
+            <MultiTfEntry tradeId={t.id} images={images.data ?? []} onUploaded={images.reload} />
+          ) : (
+            <ImageSlot kind="entry" label="進場" tradeId={t.id} images={images.data ?? []} onUploaded={images.reload} />
+          )}
           {isClosed(t) && <ImageSlot kind="exit" label="出場" tradeId={t.id} images={images.data ?? []} onUploaded={images.reload} />}
         </div>
       )}
@@ -574,20 +579,57 @@ function ImagesCard({ t }: { t: Trade }) {
   )
 }
 
+/** BX 圖表送來的多週期進場圖（4H／1H／15m／5m），分頁切換，每張各自標註 */
+function MultiTfEntry({ tradeId, images, onUploaded }: { tradeId: string; images: (TradeImage & { url: string })[]; onUploaded: () => void }) {
+  const list = sortByTimeframe(images.filter((i) => i.kind === 'entry' && i.timeframe))
+  const [tf, setTf] = useState(list[0]?.timeframe ?? '')
+  const current = list.find((i) => i.timeframe === tf) ?? list[0]
+  if (!current) return null
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-1" role="tablist" aria-label="進場截圖週期">
+        {list.map((i) => (
+          <button
+            key={i.timeframe}
+            type="button"
+            role="tab"
+            aria-selected={i.timeframe === current.timeframe}
+            onClick={() => setTf(i.timeframe)}
+            className={`flex-1 rounded-md border px-2 py-1 text-sm ${i.timeframe === current.timeframe ? 'border-moon text-moon' : 'border-ink-line text-paper-dim'}`}
+          >
+            {tfLabel(i.timeframe)}
+          </button>
+        ))}
+      </div>
+      <ImageSlot
+        key={current.timeframe}
+        kind="entry"
+        timeframe={current.timeframe}
+        label={`進場 · ${tfLabel(current.timeframe)}`}
+        tradeId={tradeId}
+        images={images}
+        onUploaded={onUploaded}
+      />
+    </div>
+  )
+}
+
 function ImageSlot({
   kind,
+  timeframe = '',
   label,
   tradeId,
   images,
   onUploaded,
 }: {
   kind: ImageKind
+  timeframe?: string
   label: string
   tradeId: string
   images: (TradeImage & { url: string })[]
   onUploaded: () => void
 }) {
-  const img = images.find((i) => i.kind === kind)
+  const img = images.find((i) => i.kind === kind && (i.timeframe ?? '') === timeframe)
   const [full, setFull] = useState(false)
   const [blob, setBlob] = useState<Blob | null>(null)
   const [busy, setBusy] = useState(false)
@@ -600,7 +642,7 @@ function ImageSlot({
     setBusy(true)
     setError(undefined)
     try {
-      await uploadImage(tradeId, kind, blob)
+      await uploadImage(tradeId, kind, blob, { timeframe })
       setBlob(null)
       onUploaded()
     } catch (err) {

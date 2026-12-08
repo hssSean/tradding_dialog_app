@@ -158,8 +158,9 @@ function reviewStatus(tl: Timeline, date: string) {
   return { closes, reviewed: closes.filter((e) => e.trade.reviewed_at !== null).length }
 }
 
+/** 本週有標註進場截圖的交易數。同一筆的多週期圖（4H／1H／15m／5m）只算一次 */
 function annotatedEntryImages(images: ImageMeta[], week: string) {
-  return images.filter((i) => i.kind === 'entry' && hasText(i.caption) && i.captioned_at && weekOf(i.captioned_at) === week).length
+  return new Set(images.filter((i) => i.kind === 'entry' && hasText(i.caption) && i.captioned_at && weekOf(i.captioned_at) === week).map((i) => i.trade_id)).size
 }
 
 export function currentQuests({ tl, notes, images, setups }: QuestInputs, now: Date): Quest[] {

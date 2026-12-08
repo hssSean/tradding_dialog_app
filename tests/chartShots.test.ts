@@ -13,7 +13,7 @@ describe('shotsToDraw', () => {
     kind,
     path: `u1/${t.id}/${kind}-auto-${key}-1759000000000.jpg`,
   })
-  const kinds = (trades: RawTrade[], images: { trade_id: string; kind: 'entry' | 'exit'; path: string }[]) =>
+  const kinds = (trades: RawTrade[], images: { trade_id: string; kind: 'entry' | 'exit'; timeframe?: string; path: string }[]) =>
     shotsToDraw(trades, images, NOW).map((s) => s.kind)
 
   test('已平倉、沒有圖：補進場與出場', () => expect(kinds([mk()], [])).toEqual(['entry', 'exit']))
@@ -22,6 +22,12 @@ describe('shotsToDraw', () => {
     const t = mk()
     expect(kinds([t], [manual(t.id, 'entry')])).toEqual(['exit'])
     expect(kinds([t], [manual(t.id, 'entry'), manual(t.id, 'exit')])).toEqual([])
+  })
+
+  test('有 BX 圖表送來的多週期進場圖：不補進場圖，出場照補', () => {
+    const t = mk()
+    const tf = { trade_id: t.id, kind: 'entry' as const, timeframe: '4h', path: `u1/${t.id}/entry-4h-1759000000000.jpg` }
+    expect(shotsToDraw([t], [tf], NOW).map((s) => s.kind)).toEqual(['exit'])
   })
 
   test('自動圖資料沒變不重畫', () => {
