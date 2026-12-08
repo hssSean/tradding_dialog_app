@@ -1,3 +1,4 @@
+import ChartDrafts from '../components/ChartDrafts'
 import { Link, useNavigate } from 'react-router-dom'
 import { Ring, Spark, TradeRow, fmtCountdown, useNow } from '../components/game'
 import Radar from '../components/home/Radar'
@@ -57,6 +58,7 @@ export default function Home() {
       />
 
       <main className="page">
+        <ChartDrafts />
 
         {(() => {
           const n = data.raw.filter((x) => needsTag(x, now.getTime())).length + untaggedOpen(openPos.data ?? [], data.raw).length

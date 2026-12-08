@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import ChartDrafts from '../components/ChartDrafts'
 import QuickTagCard from '../components/QuickTagCard'
 import { LoadError, Loading, PageHeader } from '../components/ui'
 import { fetchOpenPositions, tagOpenPosition, tagTrade } from '../lib/db'
@@ -40,6 +41,7 @@ export default function Inbox() {
   return (
     <main className="page px-[18px] pt-[calc(env(safe-area-inset-top)+1.5rem)]">
       <PageHeader title="待標記" right={<span className="text-sm text-paper-dim">{items.length} 筆</span>} />
+      <ChartDrafts />
       {open.data === null && <p className="mb-3 text-xs text-paper-dim">讀不到 BingX 持倉，先列日誌裡的。</p>}
       {!item ? (
         <div className="space-y-3 py-10 text-center">

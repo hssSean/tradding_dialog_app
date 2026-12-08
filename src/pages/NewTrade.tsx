@@ -1,16 +1,18 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import DraftBanner from '../components/DraftBanner'
 import EntryFields from '../components/EntryFields'
 import { EmotionPicker } from '../components/game'
 import ImagePicker from '../components/ImagePicker'
 import { Button, Errors, LoadError, Loading, PageHeader } from '../components/ui'
 import { DEBUFF_NAMES } from '../game/rules'
-import { createTrade, uploadImage } from '../lib/db'
+import { type CardDraft, draftToForm } from '../lib/chartDraft'
+import { cardDraftImage, createTrade, getCardDraft, markCardDraftUsed, uploadImage } from '../lib/db'
 import { toLocalInput } from '../lib/format'
 import { type EntryForm, emptyEntryForm, parseEntry } from '../lib/forms'
 import { recentSymbols } from '../lib/trade'
 import { useDraftForm } from '../lib/useDraft'
+import { useAsync } from '../lib/useAsync'
 import { type Journal, useJournal } from '../lib/useJournal'
 
 /**
@@ -19,21 +21,32 @@ import { type Journal, useJournal } from '../lib/useJournal'
  */
 type Mode = 'card' | 'late'
 
+type FromChart = { draft: CardDraft; image: Blob | null } | null
+
 export default function NewTrade({ mode }: { mode: Mode }) {
   const { data, error, reload } = useJournal()
+  // ?draft=<id>：BX 圖表送來的作戰卡草稿
+  const draftId = useSearchParams()[0].get('draft')
+  const chart = useAsync<FromChart>(async () => {
+    if (mode !== 'card' || !draftId) return null
+    const d = await getCardDraft(draftId)
+    if (!d) throw new Error('這張草稿已經用過或過期了')
+    return { draft: d, image: await cardDraftImage(d).catch(() => null) }
+  }, [draftId, mode])
   if (error) return <LoadError error={error} onRetry={reload} />
-  if (!data) return <Loading />
-  return <EntryPage journal={data} mode={mode} />
+  if (chart.error) return <LoadError error={chart.error} />
+  if (!data || chart.loading) return <Loading />
+  return <EntryPage key={draftId ?? ''} journal={data} mode={mode} fromChart={chart.data ?? null} />
 }
 
-function EntryPage({ journal, mode }: { journal: Journal; mode: Mode }) {
+function EntryPage({ journal, mode, fromChart }: { journal: Journal; mode: Mode; fromChart: FromChart }) {
   const navigate = useNavigate()
   const { daily, debuffs } = journal.game
   const draft = useDraftForm<EntryForm>(
-    mode === 'card' ? 'draft:card' : 'draft:new',
-    emptyEntryForm(mode === 'card' ? '' : toLocalInput(new Date().toISOString())),
+    fromChart ? `draft:card:${fromChart.draft.id}` : mode === 'card' ? 'draft:card' : 'draft:new',
+    fromChart ? draftToForm(fromChart.draft) : emptyEntryForm(mode === 'card' ? '' : toLocalInput(new Date().toISOString())),
   )
-  const [image, setImage] = useState<Blob | null>(null)
+  const [image, setImage] = useState<Blob | null>(fromChart?.image ?? null)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -65,6 +78,7 @@ function EntryPage({ journal, mode }: { journal: Journal; mode: Mode }) {
       const trade = await createTrade(value)
       draft.clear()
       if (image) await uploadImage(trade.id, 'entry', image).catch(() => undefined)
+      if (fromChart) await markCardDraftUsed(fromChart.draft).catch(() => undefined)
       navigate(mode === 'card' ? `/trade/${trade.id}` : '/log', { replace: true })
     } catch (e) {
       setErrors([e instanceof Error ? e.message : String(e)])
@@ -90,6 +104,11 @@ function EntryPage({ journal, mode }: { journal: Journal; mode: Mode }) {
           <Link to="/card/new" className="ml-1 underline">
             還沒進場？改立作戰卡
           </Link>
+        </p>
+      )}
+      {fromChart && (
+        <p className="mb-4 rounded-md border border-moon/40 p-3 text-sm text-paper-dim">
+          從 BX 圖表帶入進場、止損、目標{fromChart.image ? '和截圖' : ''}。補上 setup、理由和情緒再存。
         </p>
       )}
       {mode === 'card' && cooldown && (

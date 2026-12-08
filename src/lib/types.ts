@@ -98,6 +98,8 @@ export interface Settings {
   /** 最後一次 BingX 同步完成的時間 */
   bingx_synced_at: string | null
   display_title: string | null
+  /** BX 圖表連結碼的 SHA-256；null = 未連結 */
+  chart_token_hash: string | null
 }
 
 export type ImageKind = 'entry' | 'exit'

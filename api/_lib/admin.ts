@@ -1,6 +1,6 @@
-// service role：只給 /api/notify/tick 用（cron 執行時沒有使用者 JWT）。
-// 讀 journal_trades 只用在：待標記計數、已標過的倉位不重推。
-// 規則：只寫 journal_push_subscriptions／journal_push_log，只「讀」journal_trades 計數，且一律限 JOURNAL_OWNER_USER_ID。
+// service role：只給兩個沒有使用者 JWT 的函數用，且一律限 JOURNAL_OWNER_USER_ID。
+// 1. /api/notify/tick（cron）：只寫 journal_push_subscriptions／journal_push_log，只「讀」journal_trades（待標記計數、已標過的不重推）。
+// 2. /api/chart/draft（BX 圖表，連結碼驗證）：只讀 journal_settings.chart_token_hash，只寫 journal_card_drafts 與 <owner>/drafts/ 截圖。
 // 交易寫入一律走使用者 JWT（api/_lib/auth.ts），不要在這裡加。
 import crypto from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'

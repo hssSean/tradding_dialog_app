@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Errors, LoadError, Loading } from '../components/ui'
 import Radar from '../components/home/Radar'
+import ChartLinkSettings from '../components/ChartLinkSettings'
 import PushSettings from '../components/PushSettings'
 import { ACHIEVEMENTS, CLASS_DESCRIPTIONS, VIOLATION_LABELS } from '../game/rules'
 import { buildInfo, signOut, storageUsageBytes, updateSettings } from '../lib/db'
@@ -171,6 +172,7 @@ function CharacterPage({ journal, reload }: { journal: Journal; reload: () => vo
           BingX：{journal.settings.bingx_synced_at ? `已連線 · 最後同步 ${fmtDateTime(journal.settings.bingx_synced_at)}` : '尚未同步'}
         </p>
         <PushSettings />
+        <ChartLinkSettings linked={Boolean(journal.settings.chart_token_hash)} onChange={reload} />
         <Button variant="secondary" className="w-full" onClick={() => void signOut()}>
           登出
         </Button>

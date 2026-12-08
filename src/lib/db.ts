@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { BxOpenPosition } from '../notify/events'
 import { fillStopPatch } from '../sync/bingx'
 import { closeTagPatch, openTagPatch, type CloseTagInput, type OpenTagInput } from './quickTag'
+import { activeDrafts, newChartToken, sha256Hex, type CardDraft } from './chartDraft'
 import { autoKeyOf } from './chartShots'
 import { currentStop, normalizeSymbol } from './trade'
 import type { DailyNote, Direction, Emotion, EntryInput, ExitInput, ImageKind, RawTrade, Settings, Setup, Trade, TradeImage, WeeklyReview } from './types'
@@ -415,4 +416,47 @@ export async function sendTestPush(): Promise<void> {
 export async function lastTickAt(): Promise<string | null> {
   const row = maybe(await supabase.from('journal_push_log').select('sent_at').eq('event_key', 'tick').maybeSingle<{ sent_at: string }>())
   return row?.sent_at ?? null
+}
+
+// ── BX 圖表 → 作戰卡草稿（docs/superpowers/specs/2026-12-08-chart-card-drafts-design.md）──
+
+/** 有效草稿（新到舊）；順手刪掉過期的（含截圖） */
+export async function listCardDrafts(): Promise<CardDraft[]> {
+  const rows = must(await supabase.from('journal_card_drafts').select('*').is('used_at', null).returns<CardDraft[]>())
+  const { active, expired } = activeDrafts(rows, Date.now())
+  if (expired.length) await Promise.all(expired.map((d) => discardCardDraft(d).catch(() => undefined)))
+  return active
+}
+
+export async function getCardDraft(id: string): Promise<CardDraft | null> {
+  return maybe(await supabase.from('journal_card_drafts').select('*').eq('id', id).is('used_at', null).maybeSingle<CardDraft>())
+}
+
+/** 草稿截圖下載成 Blob，帶入作戰卡的進場截圖 */
+export async function cardDraftImage(d: CardDraft): Promise<Blob | null> {
+  if (!d.image_path) return null
+  const { data } = await supabase.storage.from(BUCKET).download(d.image_path)
+  return data ?? null
+}
+
+/** 存成作戰卡後：標記已用，刪掉草稿截圖（已另外上傳成交易截圖） */
+export async function markCardDraftUsed(d: CardDraft): Promise<void> {
+  check(await supabase.from('journal_card_drafts').update({ used_at: nowIso() }).eq('id', d.id))
+  if (d.image_path) await supabase.storage.from(BUCKET).remove([d.image_path])
+}
+
+export async function discardCardDraft(d: CardDraft): Promise<void> {
+  if (d.image_path) await supabase.storage.from(BUCKET).remove([d.image_path])
+  check(await supabase.from('journal_card_drafts').delete().eq('id', d.id))
+}
+
+/** 產生新的圖表連結碼（舊碼失效），回傳明碼只顯示一次；資料庫只存雜湊 */
+export async function resetChartToken(): Promise<string> {
+  const token = newChartToken()
+  check(await supabase.from('journal_settings').update({ chart_token_hash: await sha256Hex(token) }).eq('user_id', await userId()))
+  return token
+}
+
+export async function revokeChartToken(): Promise<void> {
+  check(await supabase.from('journal_settings').update({ chart_token_hash: null }).eq('user_id', await userId()))
 }
