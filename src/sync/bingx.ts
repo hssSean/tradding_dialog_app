@@ -74,6 +74,19 @@ export function parseBingxJson<T>(text: string): T {
 }
 
 /** 'ADA-USDT' → 'ADAUSDT' */
+const SYNC_DAY = 86_400_000
+
+/**
+ * 同步起點（毫秒）：上次同步往前重疊一天（防邊界漏單）；第一次從日誌第一筆交易前一天，沒有交易抓 30 天。
+ * floor（journal_settings.bingx_sync_floor，清空日誌的時間）是硬下限：平倉早於它的倉位永不匯入
+ * （2026-12-08 清空後只設 bingx_synced_at，重疊的一天把 12/7 的倉位又匯回來）。BingX 歷史最多約 89 天。
+ */
+export function syncStartMs(s: { syncedAt: string | null; floor: string | null; firstTradeAt: string | null }, now: number): number {
+  let start = s.syncedAt ? Date.parse(s.syncedAt) - SYNC_DAY : s.firstTradeAt ? Date.parse(s.firstTradeAt) - SYNC_DAY : now - 30 * SYNC_DAY
+  if (s.floor) start = Math.max(start, Date.parse(s.floor))
+  return Math.max(start, now - 89 * SYNC_DAY)
+}
+
 export const toJournalSymbol = (s: string) => s.replace('-', '')
 /** 'ADAUSDT' → 'ADA-USDT' */
 export const toBingxSymbol = (s: string) => (s.includes('-') ? s : s.replace(/USDT$/, '-USDT'))

@@ -8,6 +8,7 @@ import {
   assignMatches,
   convertPosition,
   mergePatch,
+  syncStartMs,
   toBingxSymbol,
   toJournalSymbol,
   type BxOrder,
@@ -60,17 +61,14 @@ export async function POST(req: Request): Promise<Response> {
 /** 同步起點與要處理的幣種 */
 async function plan(supa: SupabaseClient): Promise<{ start: number; symbols: string[] }> {
   const now = Date.now()
-  const { data: settings } = await supa.from('journal_settings').select('bingx_synced_at').maybeSingle()
-  let start: number
-  if (settings?.bingx_synced_at) {
-    // 和上次重疊一天，防止邊界漏單
-    start = Date.parse(settings.bingx_synced_at) - DAY
-  } else {
-    // 第一次同步：從日誌第一筆交易那天開始，沒有紀錄就抓 30 天
-    const { data: first } = await supa.from('journal_trades').select('opened_at, created_at').order('created_at').limit(1).maybeSingle()
-    start = first ? Date.parse(first.opened_at ?? first.created_at) - DAY : now - 30 * DAY
-  }
-  start = Math.max(start, now - MAX_LOOKBACK)
+  const { data: settings } = await supa.from('journal_settings').select('bingx_synced_at, bingx_sync_floor').maybeSingle()
+  const { data: first } = settings?.bingx_synced_at
+    ? { data: null }
+    : await supa.from('journal_trades').select('opened_at, created_at').order('created_at').limit(1).maybeSingle()
+  const start = syncStartMs(
+    { syncedAt: settings?.bingx_synced_at ?? null, floor: settings?.bingx_sync_floor ?? null, firstTradeAt: first ? (first.opened_at ?? first.created_at) : null },
+    now,
+  )
 
   // 有手續費紀錄的幣種＝這段時間交易過的幣種（income 不必指定幣種）
   const symbols = new Set<string>()

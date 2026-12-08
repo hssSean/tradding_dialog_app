@@ -198,3 +198,6 @@ create table journal_card_drafts (
 create index journal_card_drafts_user on journal_card_drafts (user_id, created_at desc);
 alter table journal_card_drafts enable row level security;
 create policy journal_own on journal_card_drafts for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- ── 2026-12-08 同步硬下限（見 migrations/2026-12-08-sync-floor.sql）────────
+alter table journal_settings add column bingx_sync_floor timestamptz;  -- 平倉早於此時間的倉位永不匯入（清空日誌時設定）
